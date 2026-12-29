@@ -1,6 +1,6 @@
 {
   "name": "chilko-tv-windows",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Chilko TV fullscreen launcher and local Wi-Fi remote server",
   "main": "src/main.js",
   "author": "Chilko TV",
@@ -36,7 +36,10 @@
       "package.json"
     ],
     "win": {
-      "target": ["nsis", "zip"],
+      "target": [
+        "nsis",
+        "zip"
+      ],
       "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "nsis": {
