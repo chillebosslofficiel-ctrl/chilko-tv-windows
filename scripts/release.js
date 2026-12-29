@@ -12,11 +12,17 @@ if (branch !== 'main') throw new Error(`Create releases from main (current branc
 const status = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
 if (status.trim()) throw new Error('Commit or stash all changes before creating a release.');
 
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-execFileSync(npm, [
+const npmArgs = [
   'version',
   bump,
   '--message',
   'Release v%s\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>'
-], { cwd: root, stdio: 'inherit' });
+];
+if (process.env.npm_execpath) {
+  execFileSync(process.execPath, [process.env.npm_execpath, ...npmArgs], { cwd: root, stdio: 'inherit' });
+} else if (process.platform === 'win32') {
+  throw new Error('Run this release script through npm run release on Windows.');
+} else {
+  execFileSync('npm', npmArgs, { cwd: root, stdio: 'inherit' });
+}
 execFileSync('git', ['push', 'origin', 'HEAD', '--follow-tags'], { cwd: root, stdio: 'inherit' });
