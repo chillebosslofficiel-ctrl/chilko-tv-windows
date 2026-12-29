@@ -13,6 +13,8 @@ const streamView = byId('stream-view');
 const playerLayer = byId('player-layer');
 let toolbarTimer;
 let updateAvailable = false;
+let loadTimeout;
+let keyboardText = '';
 
 function focusableTiles() {
   return [...document.querySelectorAll('.tile:not([hidden]), .remove-link:not([hidden]), #add-link, .nav, #connect-open')];
@@ -82,6 +84,84 @@ function renderCustom() {
 services.forEach((service) => byId('service-tiles').append(makeTile(service)));
 renderCustom();
 
+async function renderGames() {
+  const container = byId('game-tiles');
+  try {
+    const catalog = await window.chilko.getGamesCatalog();
+    container.replaceChildren();
+    (catalog.games || []).forEach((game) => {
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'tile game-tile';
+      tile.dataset.id = game.id;
+      tile.innerHTML = `<span class="tile-icon"><img src="/games/${encodeURIComponent(game.id)}/${encodeURIComponent(game.icon || 'icon.png')}" alt="" onerror="this.parentElement.textContent='🎮'"></span><span class="tile-copy"><strong>${escapeHtml(game.name)}</strong><small>${escapeHtml(game.category || 'Jeu')} · Manette</small></span><span class="tile-arrow">›</span>`;
+      tile.addEventListener('click', () => window.chilko.openService(`game:${game.id}`, `http://127.0.0.1:8787/games/${encodeURIComponent(game.id)}/index.html`));
+      container.append(tile);
+    });
+  } catch (error) {
+    const empty = document.createElement('p');
+    empty.className = 'empty-state';
+    empty.textContent = 'Aucun jeu installé. Utilisez Chilko TV Studio pour importer un jeu.';
+    container.replaceChildren(empty);
+  }
+}
+renderGames();
+
+const keyboardLayout = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.split('');
+const keyboardKeys = byId('keyboard-keys');
+keyboardLayout.forEach((character) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = character;
+  button.addEventListener('click', () => {
+    keyboardText += character;
+    byId('keyboard-value').textContent = keyboardText;
+  });
+  keyboardKeys.append(button);
+});
+byId('keyboard-space').addEventListener('click', () => { keyboardText += ' '; byId('keyboard-value').textContent = keyboardText; });
+byId('keyboard-backspace').addEventListener('click', () => { keyboardText = keyboardText.slice(0, -1); byId('keyboard-value').textContent = keyboardText; });
+byId('keyboard-close').addEventListener('click', () => byId('virtual-keyboard').hidden = true);
+byId('keyboard-send').addEventListener('click', async () => {
+  const sent = await window.chilko.typeText(keyboardText);
+  if (!sent) {
+    byId('keyboard-value').textContent = 'La plateforme bloque actuellement la saisie. Recherchez à nouveau dans cette plateforme.';
+    return;
+  }
+  keyboardText = '';
+  byId('keyboard-value').textContent = '';
+  byId('virtual-keyboard').hidden = true;
+});
+
+window.chilko.onThemeChange((theme) => {
+  const colors = theme.colors || {};
+  if (colors.primary) document.documentElement.style.setProperty('--purple', colors.primary);
+  if (colors.background) document.documentElement.style.setProperty('--bg', colors.background);
+  document.body.dataset.theme = theme.id || 'dynamic';
+});
+window.chilko.onVirtualKeyboard(() => {
+  keyboardText = '';
+  byId('keyboard-value').textContent = '';
+  byId('virtual-keyboard').hidden = false;
+  keyboardKeys.querySelector('button')?.focus();
+});
+
+byId('virtual-keyboard').addEventListener('keydown', (event) => {
+  const buttons = [...byId('virtual-keyboard').querySelectorAll('button')];
+  const current = buttons.indexOf(document.activeElement);
+  if (current < 0) return;
+  const columns = 6;
+  let next = current;
+  if (event.key === 'ArrowRight') next = Math.min(buttons.length - 1, current + 1);
+  if (event.key === 'ArrowLeft') next = Math.max(0, current - 1);
+  if (event.key === 'ArrowDown') next = Math.min(buttons.length - 1, current + columns);
+  if (event.key === 'ArrowUp') next = Math.max(0, current - columns);
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+    event.preventDefault();
+    buttons[next].focus();
+  }
+});
+
 document.addEventListener('keydown', (event) => {
   if (byId('link-dialog').open || !playerLayer.hidden || updateAvailable) return;
   const tiles = focusableTiles();
@@ -132,11 +212,16 @@ window.chilko.onConnectionInfo((info) => {
   byId('port').textContent = info.port;
   byId('pairing-token').textContent = info.token;
 });
-function openService({ id, url }) {
+function openService({ id, url, title }) {
   playerLayer.hidden = false;
-  byId('player-title').textContent = services.find((service) => service.id === id)?.name || new URL(url).hostname;
+  byId('player-title').textContent = title || services.find((service) => service.id === id)?.name || new URL(url).hostname;
   byId('player-toolbar').classList.remove('hidden');
+  byId('player-error').hidden = true;
   showToolbar();
+  clearTimeout(loadTimeout);
+  loadTimeout = setTimeout(() => {
+    byId('player-error').hidden = false;
+  }, 18000);
   if (streamView.getAttribute('src') === url) streamView.reload();
   else streamView.setAttribute('src', url);
 }
@@ -150,6 +235,7 @@ function showToolbar() {
 
 function returnHome() {
   clearTimeout(toolbarTimer);
+  clearTimeout(loadTimeout);
   playerLayer.hidden = true;
   streamView.setAttribute('src', 'about:blank');
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -165,15 +251,23 @@ streamView.addEventListener('did-start-loading', () => {
 });
 streamView.addEventListener('did-stop-loading', () => {
   byId('player-toolbar').classList.remove('loading');
+  clearTimeout(loadTimeout);
+  byId('player-error').hidden = true;
 });
 streamView.addEventListener('did-fail-load', (event) => {
-  if (event.errorCode !== -3 && event.validatedURL !== 'about:blank') console.error(`Chargement de plateforme impossible (${event.errorCode}) : ${event.errorDescription}`);
+  if (event.errorCode !== -3 && event.validatedURL !== 'about:blank') {
+    console.error(`Chargement de plateforme impossible (${event.errorCode}) : ${event.errorDescription}`);
+    byId('player-error').hidden = false;
+  }
 });
 byId('player-toolbar').addEventListener('pointermove', showToolbar);
 byId('player-layer').addEventListener('pointermove', showToolbar);
 byId('player-back').addEventListener('click', goBack);
 byId('player-home').addEventListener('click', () => window.chilko.returnHome());
+byId('player-reload').addEventListener('click', () => streamView.reload());
+byId('player-error-home').addEventListener('click', () => window.chilko.returnHome());
 window.chilko.onNavigateService(openService);
+window.chilko.onNavigateGame((game) => openService(game));
 window.chilko.onReturnHome(returnHome);
 byId('splash').addEventListener('animationend', () => byId('splash').remove(), { once: true });
 setTimeout(() => byId('splash')?.remove(), 1900);

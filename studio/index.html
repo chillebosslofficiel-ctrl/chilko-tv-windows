@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chilko TV Studio</title><link rel="stylesheet" href="style.css"></head><body>
+<aside><div class="brand">C <b>Chilko TV Studio</b></div><nav><button class="active">Jeux</button><button data-tab="themes">Thèmes</button><button data-tab="versions">Versions</button></nav></aside>
+<main>
+<section id="games"><header><div><p>STORE LOCAL</p><h1>Gestion des jeux</h1></div><button id="import">＋ Importer un dossier</button></header><div id="game-grid"></div></section>
+<section id="themes" hidden><header><div><p>FÊTES DYNAMIQUES</p><h1>Thèmes en direct</h1></div></header><div class="theme-grid"><button data-theme="christmas">Noël</button><button data-theme="newyear">Nouvel An</button><button data-theme="tabaski">Tabaski</button><button data-theme="default">Par défaut</button></div></section>
+<section id="versions" hidden><header><div><p>PUBLICATION</p><h1>Gestionnaire de versions</h1></div></header><div class="version-cards"><article><h2>Chilko TV Windows</h2><b id="windows-version"></b><div><button data-kind="windows" data-bump="patch">Patch</button><button data-kind="windows" data-bump="minor">Mineure</button><button data-kind="windows" data-bump="major">Majeure</button></div></article><article><h2>Chilko TV Remote</h2><b id="remote-version"></b><div><button data-kind="remote" data-bump="patch">Patch</button><button data-kind="remote" data-bump="minor">Mineure</button><button data-kind="remote" data-bump="major">Majeure</button></div></article></div></section>
+</main><script src="app.js"></script></body></html>

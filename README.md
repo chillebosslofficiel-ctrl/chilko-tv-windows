@@ -37,3 +37,10 @@ Les disponibilités et connexions aux services restent soumises aux comptes et c
 ## Licence
 
 MIT — voir [LICENSE](LICENSE).
+
+## Ecosystème et versions
+
+- Application Windows : `1.0.2` avant la prochaine release publiée; `1.0.3` sera créée après le commit de cette mise à jour.
+- Télécommande iPhone : `1.0.1`.
+- Chilko TV Studio : `1.0.0`.
+- Le Studio se lance avec `npm run studio`, gère le catalogue local `games/catalog.json`, les thèmes dynamiques et les versions Patch/Mineure/Majeure.

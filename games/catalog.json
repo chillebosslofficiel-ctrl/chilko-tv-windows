@@ -1,0 +1,11 @@
+{
+  "games": [
+    {
+      "id": "football-touch",
+      "name": "Football Touch",
+      "category": "Foot",
+      "icon": "icon.png",
+      "cover": "cover.png"
+    }
+  ]
+}

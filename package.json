@@ -7,6 +7,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
+    "studio": "electron ./studio",
     "test": "node --test",
     "logos": "node scripts/download-logos.js",
     "build:win": "electron-builder --win nsis zip --publish never",
@@ -33,6 +34,8 @@
       "src/**/*",
       "renderer/**/*",
       "remote/**/*",
+      "games/**/*",
+      "studio/**/*",
       "package.json"
     ],
     "win": {

@@ -15,7 +15,24 @@ const keys = {
   left: 'LEFT',
   right: 'RIGHT',
   ok: 'ENTER',
-  back: 'ESC'
+  back: 'ESC',
+  menu: 'MENU',
+  info: 'I',
+  guide: 'G',
+  search: 'F',
+  channelUp: 'PAGEUP',
+  channelDown: 'PAGEDOWN',
+  volumeUp: 'VOLUMEUP',
+  volumeDown: 'VOLUMEDOWN',
+  mute: 'VOLUMEMUTE',
+  playPause: 'MEDIA_PLAY_PAUSE',
+  previous: 'MEDIA_PREV_TRACK',
+  next: 'MEDIA_NEXT_TRACK',
+  red: 'R',
+  green: 'G',
+  yellow: 'Y',
+  blue: 'B',
+  power: 'ESC'
 };
 
 function getServiceUrl(id, url) {
@@ -30,7 +47,13 @@ function getServiceUrl(id, url) {
 
 function getKeyEvents(key) {
   const keyCode = keys[key];
-  return keyCode ? [{ type: 'keyDown', keyCode }, { type: 'keyUp', keyCode }] : null;
+  if (keyCode) return [{ type: 'keyDown', keyCode }, { type: 'keyUp', keyCode }];
+  if (/^[0-9]$/.test(key)) return [{ type: 'keyDown', keyCode: key }, { type: 'keyUp', keyCode: key }];
+  if (/^[a-zA-Z]$/.test(key)) return [{ type: 'keyDown', keyCode: key.toUpperCase() }, { type: 'keyUp', keyCode: key.toUpperCase() }];
+  if (key === 'space') return [{ type: 'keyDown', keyCode: 'SPACE' }, { type: 'keyUp', keyCode: 'SPACE' }];
+  if (key === 'enter') return [{ type: 'keyDown', keyCode: 'ENTER' }, { type: 'keyUp', keyCode: 'ENTER' }];
+  if (key === 'escape') return [{ type: 'keyDown', keyCode: 'ESC' }, { type: 'keyUp', keyCode: 'ESC' }];
+  return null;
 }
 
 module.exports = { getServiceUrl, getKeyEvents, serviceIds: Object.keys(services) };

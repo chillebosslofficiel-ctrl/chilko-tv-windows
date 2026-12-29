@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
 const { WebSocket, WebSocketServer } = require('ws');
 const QRCode = require('qrcode');
 const { autoUpdater } = require('electron-updater');
@@ -47,6 +48,21 @@ function showService(id, url) {
   return true;
 }
 
+function showGame(id) {
+  const catalogPath = path.join(__dirname, '..', 'games', 'catalog.json');
+  try {
+    const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+    const game = catalog.games?.find((item) => item.id === id);
+    if (!game) return false;
+    playerActive = true;
+    sendToRenderer('navigate-game', { id, url: `http://127.0.0.1:${PORT}/games/${encodeURIComponent(id)}/index.html`, title: game.name });
+    return true;
+  } catch (error) {
+    console.error('Catalogue de jeux illisible :', error);
+    return false;
+  }
+}
+
 function returnHome() {
   playerActive = false;
   sendToRenderer('return-home');
@@ -77,7 +93,15 @@ function dispatchCommand(message, socket) {
     return;
   }
   if (message.type === 'launch' && typeof message.id === 'string') {
+    if (message.id.startsWith('game:')) {
+      if (!showGame(message.id.slice(5))) sendSocketMessage(socket, { type: 'error', message: 'Jeu introuvable.' });
+      return;
+    }
     if (!showService(message.id, message.url)) sendSocketMessage(socket, { type: 'error', message: 'Adresse de plateforme invalide.' });
+    return;
+  }
+  if (message.type === 'game_launch' && typeof message.id === 'string') {
+    if (!showGame(message.id)) sendSocketMessage(socket, { type: 'error', message: 'Jeu introuvable.' });
     return;
   }
   if (message.type === 'home') {
@@ -85,7 +109,11 @@ function dispatchCommand(message, socket) {
     returnHome();
     return;
   }
-  if (message.type === 'key' && ['up', 'down', 'left', 'right', 'ok', 'back'].includes(message.key)) {
+  if (message.type === 'key') {
+    if (message.key === 'search') {
+      sendToRenderer('virtual-keyboard');
+      return;
+    }
     if (message.key === 'back' && playerActive) {
       goBack();
       return;
@@ -145,6 +173,45 @@ async function startServer() {
       const url = `http://${address}:${PORT}/remote/index.html?token=${token}`;
       response.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
       response.end(JSON.stringify({ address, port: PORT, token, url }));
+      return;
+    }
+    if (pathname === '/games/catalog.json') {
+      const catalogFile = path.join(__dirname, '..', 'games', 'catalog.json');
+      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      fs.createReadStream(catalogFile).pipe(response);
+      return;
+    }
+    if (pathname.startsWith('/studio/theme')) {
+      if (request.method === 'POST') {
+        let body = '';
+        request.on('data', (chunk) => { body += chunk; if (body.length > 16384) request.destroy(); });
+        request.on('end', () => {
+          try {
+            const data = JSON.parse(body);
+            sendToRenderer('theme-change', data);
+            response.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+            response.end(JSON.stringify({ ok: true }));
+          } catch {
+            response.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+            response.end(JSON.stringify({ ok: false }));
+          }
+        });
+        return;
+      }
+    }
+    if (pathname.startsWith('/games/')) {
+      const relative = pathname.replace(/^\/games\//, '').split('/').filter(Boolean);
+      if (!relative.length) { response.writeHead(404); response.end('Not found'); return; }
+      const file = relative.length === 1 ? 'index.html' : relative.slice(1).join('/');
+      const gameDir = path.resolve(__dirname, '..', 'games', relative[0]);
+      const target = path.resolve(gameDir, file);
+      if (!target.startsWith(path.resolve(gameDir) + path.sep) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+        response.writeHead(404); response.end('Not found'); return;
+      }
+      const extension = path.extname(target).toLowerCase();
+      const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.gif': 'image/gif' };
+      response.writeHead(200, { 'Content-Type': types[extension] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      fs.createReadStream(target).pipe(response);
       return;
     }
     if (pathname.startsWith('/remote/')) {
@@ -252,6 +319,7 @@ async function createWindow() {
 
 ipcMain.handle('open-service', (event, id, url) => {
   if (event.sender !== mainWindow?.webContents || typeof id !== 'string') return false;
+  if (id.startsWith('game:')) return showGame(id.slice(5));
   return showService(id, url);
 });
 ipcMain.on('return-home', (event) => {
@@ -264,10 +332,24 @@ ipcMain.handle('download-update', async (event) => {
   if (event.sender !== mainWindow?.webContents) throw new Error('Appel de mise à jour non autorisé.');
   await autoUpdater.downloadUpdate();
 });
+ipcMain.handle('type-text', async (event, text) => {
+  if (event.sender !== mainWindow?.webContents || typeof text !== 'string' || text.length > 500) return false;
+  if (!activeServiceContents || activeServiceContents.isDestroyed()) return false;
+  await activeServiceContents.insertText(text);
+  return true;
+});
 ipcMain.handle('connection-info', async () => {
   const address = lanAddress();
   const remoteUrl = `http://${address}:${PORT}/remote/index.html?token=${token}`;
   return { address, port: PORT, remoteUrl, qr: await QRCode.toDataURL(remoteUrl, { margin: 1, width: 180 }), token };
+});
+
+ipcMain.handle('games-catalog', () => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'games', 'catalog.json'), 'utf8'));
+  } catch {
+    return { games: [] };
+  }
 });
 
 app.whenReady().then(async () => {
