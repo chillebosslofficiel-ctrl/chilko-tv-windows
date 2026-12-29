@@ -40,7 +40,7 @@
         "nsis",
         "zip"
       ],
-      "artifactName": "${productName}-Setup-${version}.${ext}"
+      "artifactName": "Chilko-TV-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": true,
