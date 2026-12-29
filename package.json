@@ -1,6 +1,6 @@
 {
   "name": "chilko-tv-windows",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Chilko TV fullscreen launcher and local Wi-Fi remote server",
   "main": "src/main.js",
   "author": "Chilko TV",
