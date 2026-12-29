@@ -1,13 +1,17 @@
 const hostField = document.getElementById('host');
 const tokenField = document.getElementById('pair-token');
+const textInput = document.getElementById('text-input');
 const status = document.getElementById('status');
 const message = document.getElementById('message');
 let socket;
 const params = new URLSearchParams(location.search);
 const token = params.get('token') || localStorage.getItem('chilko-pair-token') || '';
-const fromLanPage = location.protocol === 'http:' && location.port === '8787' && !location.hostname.endsWith('github.io');
+const fromLanPage = location.protocol === 'http:' && location.pathname.startsWith('/remote/') && !location.hostname.endsWith('github.io');
+const port = fromLanPage ? (location.port || '80') : (localStorage.getItem('chilko-port') || '8787');
 hostField.value = fromLanPage ? location.hostname : (localStorage.getItem('chilko-host') || '');
 tokenField.value = token;
+document.getElementById('server-port').textContent = port;
+if (fromLanPage) localStorage.setItem('chilko-port', port);
 if (params.get('token')) localStorage.setItem('chilko-pair-token', token);
 
 function setStatus(connected, label) {
@@ -21,15 +25,16 @@ function connect() {
   const pairingToken = tokenField.value.trim();
   if (!pairingToken) { message.textContent = 'Saisissez le jeton affiché sur Chilko TV.'; return; }
   localStorage.setItem('chilko-host', host);
+  localStorage.setItem('chilko-port', port);
   localStorage.setItem('chilko-pair-token', pairingToken);
   if (location.protocol === 'https:') {
-    location.assign(`http://${host}:8787/remote/index.html?token=${encodeURIComponent(pairingToken)}`);
+    location.assign(`http://${host}:${port}/remote/index.html?token=${encodeURIComponent(pairingToken)}`);
     return;
   }
   if (socket) socket.close();
   setStatus(false, 'Connexion…');
   message.textContent = '';
-  socket = new WebSocket(`ws://${host}:8787/ws?token=${encodeURIComponent(pairingToken)}`);
+  socket = new WebSocket(`ws://${host}:${port}/ws?token=${encodeURIComponent(pairingToken)}`);
   socket.addEventListener('open', () => { setStatus(true, 'Connecté'); message.textContent = ''; });
   socket.addEventListener('close', () => setStatus(false, 'Déconnecté'));
   socket.addEventListener('error', () => { setStatus(false, 'Déconnecté'); message.textContent = 'Connexion impossible. Vérifiez le Wi-Fi, l’adresse et le pare-feu.'; });
@@ -52,4 +57,12 @@ document.querySelectorAll('[data-key]').forEach((button) => button.addEventListe
 }));
 document.querySelectorAll('[data-media]').forEach((button) => button.addEventListener('click', () => send({ type: 'media', action: button.dataset.media })));
 document.querySelectorAll('[data-launch]').forEach((button) => button.addEventListener('click', () => send({ type: 'launch', id: button.dataset.launch })));
+document.getElementById('text-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const text = textInput.value;
+  if (!text.trim()) return;
+  send({ type: 'type_text', text });
+  textInput.value = '';
+  textInput.blur();
+});
 if (hostField.value && token) connect();

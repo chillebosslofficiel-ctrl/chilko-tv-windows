@@ -2,9 +2,13 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('chilko', {
   openService: (id, url) => ipcRenderer.invoke('open-service', id, url),
-  openExternal: (url) => ipcRenderer.invoke('open-external', url),
+  returnHome: () => ipcRenderer.send('return-home'),
+  backService: () => ipcRenderer.send('service-back'),
+  downloadUpdate: () => ipcRenderer.invoke('download-update'),
   getConnectionInfo: () => ipcRenderer.invoke('connection-info'),
-  sendCommand: (message) => ipcRenderer.send('renderer-command', message),
   onConnectionInfo: (callback) => ipcRenderer.on('connection-info', (_event, data) => callback(data)),
-  onRemoteCommand: (callback) => ipcRenderer.on('remote-command', (_event, data) => callback(data))
+  onNavigateService: (callback) => ipcRenderer.on('navigate-service', (_event, data) => callback(data)),
+  onReturnHome: (callback) => ipcRenderer.on('return-home', () => callback()),
+  onUpdateState: (callback) => ipcRenderer.on('update-state', (_event, data) => callback(data)),
+  onAppVersion: (callback) => ipcRenderer.on('app-version', (_event, version) => callback(version))
 });

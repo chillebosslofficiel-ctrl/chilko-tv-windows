@@ -1,29 +1,25 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
-const { WebSocketServer } = require('ws');
+const { WebSocket, WebSocketServer } = require('ws');
 const QRCode = require('qrcode');
+const { autoUpdater } = require('electron-updater');
+const { getServiceUrl, getKeyEvents } = require('./commands');
 
 const PORT = Number(process.env.CHILKO_PORT) || 8787;
-const services = {
-  youtube: 'https://www.youtube.com/tv',
-  netflix: 'https://www.netflix.com',
-  prime: 'https://www.primevideo.com',
-  disney: 'https://www.disneyplus.com',
-  twitch: 'https://www.twitch.tv',
-  pluto: 'https://pluto.tv',
-  apple: 'https://tv.apple.com',
-  spotify: 'https://open.spotify.com'
-};
 
 let mainWindow;
-let playerWindow;
+let activeServiceContents;
+let playerActive = false;
 let server;
 let websocketServer;
 const token = crypto.randomBytes(18).toString('hex');
+
+autoUpdater.autoDownload = false;
+autoUpdater.autoInstallOnAppQuit = false;
 
 function lanAddress() {
   const candidates = Object.values(os.networkInterfaces()).flat().filter(
@@ -33,75 +29,106 @@ function lanAddress() {
   return (privateAddress || candidates[0])?.address || '127.0.0.1';
 }
 
-function sendToRemote(data) {
+function sendToRenderer(channel, data) {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('remote-command', data);
+    mainWindow.webContents.send(channel, data);
   }
 }
 
-function openService(id, url) {
-  const destination = services[id] || url;
-  let parsedDestination;
-  try { parsedDestination = new URL(destination); } catch { return; }
-  if (parsedDestination.protocol !== 'https:') return;
-  if (playerWindow && !playerWindow.isDestroyed()) playerWindow.close();
-  playerWindow = new BrowserWindow({
-    fullscreen: true,
-    autoHideMenuBar: true,
-    backgroundColor: '#090b12',
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true
-    }
-  });
-  playerWindow.removeMenu();
-  playerWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.type === 'keyDown' && input.key === 'Escape') {
-      event.preventDefault();
-      playerWindow.close();
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();
-    }
-  });
-  playerWindow.loadURL(destination);
-  playerWindow.on('closed', () => { playerWindow = null; });
+function sendUpdateState(state) {
+  sendToRenderer('update-state', { version: app.getVersion(), ...state });
 }
 
-function dispatchCommand(message) {
-  if (!message || typeof message !== 'object') return;
+function showService(id, url) {
+  const destination = getServiceUrl(id, url);
+  if (!destination) return false;
+  playerActive = true;
+  sendToRenderer('navigate-service', { id, url: destination });
+  return true;
+}
+
+function returnHome() {
+  playerActive = false;
+  sendToRenderer('return-home');
+}
+
+function goBack() {
+  if (playerActive) {
+    if (activeServiceContents && !activeServiceContents.isDestroyed() && activeServiceContents.navigationHistory.canGoBack()) {
+      activeServiceContents.navigationHistory.goBack();
+    } else {
+      returnHome();
+    }
+    return;
+  }
+  const target = mainWindow && mainWindow.webContents;
+  for (const input of getKeyEvents('back') || []) {
+    if (target && !target.isDestroyed()) target.sendInputEvent(input);
+  }
+}
+
+function sendSocketMessage(socket, message) {
+  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+function dispatchCommand(message, socket) {
+  if (!message || typeof message !== 'object' || Array.isArray(message)) {
+    sendSocketMessage(socket, { type: 'error', message: 'Commande invalide.' });
+    return;
+  }
   if (message.type === 'launch' && typeof message.id === 'string') {
-    openService(message.id, message.url);
+    if (!showService(message.id, message.url)) sendSocketMessage(socket, { type: 'error', message: 'Adresse de plateforme invalide.' });
     return;
   }
   if (message.type === 'home') {
-    if (playerWindow && !playerWindow.isDestroyed()) playerWindow.close();
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();
+    returnHome();
     return;
   }
   if (message.type === 'key' && ['up', 'down', 'left', 'right', 'ok', 'back'].includes(message.key)) {
-    if (playerWindow && !playerWindow.isDestroyed()) {
-      if (message.key === 'back') playerWindow.close();
-      else {
-        const keyCode = { up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', ok: 'ENTER' }[message.key];
-        playerWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode });
-      }
+    if (message.key === 'back' && playerActive) {
+      goBack();
       return;
     }
-    sendToRemote({ type: 'key', key: message.key });
+    const target = playerActive ? activeServiceContents : mainWindow && mainWindow.webContents;
+    if (target && !target.isDestroyed()) {
+      for (const input of getKeyEvents(message.key) || []) target.sendInputEvent(input);
+    }
+    return;
+  }
+  if (message.type === 'type_text') {
+    if (typeof message.text !== 'string' || message.text.length < 1 || message.text.length > 500) {
+      sendSocketMessage(socket, { type: 'error', message: 'Le texte doit contenir entre 1 et 500 caractères.' });
+      return;
+    }
+    if (!playerActive || !activeServiceContents || activeServiceContents.isDestroyed()) {
+      sendSocketMessage(socket, { type: 'error', message: 'Ouvrez une plateforme avant de saisir du texte.' });
+      return;
+    }
+    activeServiceContents.insertText(message.text).catch((error) => {
+      console.error('Échec de la saisie dans la plateforme :', error);
+      sendSocketMessage(socket, { type: 'error', message: 'La plateforme n’accepte pas la saisie de texte.' });
+    });
     return;
   }
   if (message.type === 'media' && ['playPause', 'volumeUp', 'volumeDown', 'mute'].includes(message.action)) {
     const virtualKeys = { playPause: 0xB3, volumeUp: 0xAF, volumeDown: 0xAE, mute: 0xAD };
     const virtualKey = virtualKeys[message.action];
-    const script = `Add-Type -TypeDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);' -Name Native -Namespace Chilko; [Chilko.Native]::keybd_event(${virtualKey}, 0, 0, [UIntPtr]::Zero); [Chilko.Native]::keybd_event(${virtualKey}, 0, 2, [UIntPtr]::Zero)`;
+    const script = `$source = 'using System; using System.Runtime.InteropServices; public static class Native { [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo); }'; Add-Type -TypeDefinition $source; [Native]::keybd_event(${virtualKey}, 0, 0, [UIntPtr]::Zero); [Native]::keybd_event(${virtualKey}, 0, 2, [UIntPtr]::Zero)`;
     const process = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true });
     let errorOutput = '';
+    let spawnFailed = false;
     process.stderr.on('data', (chunk) => { errorOutput += chunk.toString(); });
-    process.on('error', (error) => sendToRemote({ type: 'error', message: `Contrôle média indisponible : ${error.message}` }));
-    process.on('close', (code) => {
-      if (code !== 0) sendToRemote({ type: 'error', message: `Contrôle média indisponible : ${errorOutput.trim() || `PowerShell a renvoyé le code ${code}.`}` });
+    process.on('error', (error) => {
+      spawnFailed = true;
+      sendSocketMessage(socket, { type: 'error', message: `Contrôle média indisponible : ${error.message}` });
     });
+    process.on('close', (code) => {
+      if (code !== 0 && !spawnFailed) sendSocketMessage(socket, { type: 'error', message: `Contrôle média indisponible : ${errorOutput.trim() || `PowerShell a renvoyé le code ${code}.`}` });
+    });
+    return;
   }
+  if (!['launch', 'home', 'key', 'media', 'type_text'].includes(message.type)) sendSocketMessage(socket, { type: 'error', message: 'Commande non prise en charge.' });
 }
 
 async function startServer() {
@@ -121,16 +148,23 @@ async function startServer() {
       return;
     }
     if (pathname.startsWith('/remote/')) {
-      const file = pathname.endsWith('.js') ? 'app.js' : pathname.endsWith('.css') ? 'style.css' : 'index.html';
-      const contentType = file.endsWith('.js') ? 'text/javascript; charset=utf-8' : file.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8';
+      const match = pathname.match(/^\/remote\/assets\/logos\/(youtube|netflix|prime|disney|twitch|pluto|apple|spotify)\.png$/);
+      const file = pathname.match(/^\/remote\/(app\.js|style\.css)$/)?.[1] || (pathname === '/remote/' || pathname === '/remote/index.html' ? 'index.html' : null);
+      if (!file && !match) {
+        response.writeHead(404);
+        response.end('Not found');
+        return;
+      }
+      const relativePath = match ? path.join('assets', 'logos', `${match[1]}.png`) : file;
+      const contentType = match ? 'image/png' : file.endsWith('.js') ? 'text/javascript; charset=utf-8' : file.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8';
       response.writeHead(200, { 'Content-Type': contentType, 'Cache-Control': 'no-store' });
-      require('node:fs').createReadStream(path.join(remoteDir, file)).pipe(response);
+      require('node:fs').createReadStream(path.join(remoteDir, relativePath)).pipe(response);
       return;
     }
     response.writeHead(404);
     response.end('Not found');
   });
-  websocketServer = new WebSocketServer({ server, path: '/ws' });
+  websocketServer = new WebSocketServer({ server, path: '/ws', maxPayload: 8192 });
   websocketServer.on('connection', (socket, request) => {
     const requestedToken = new URL(request.url, 'http://localhost').searchParams.get('token');
     if (requestedToken !== token) {
@@ -139,13 +173,17 @@ async function startServer() {
     }
     socket.send(JSON.stringify({ type: 'connected' }));
     socket.on('message', (raw) => {
+      let message;
       try {
-        dispatchCommand(JSON.parse(raw.toString()));
+        message = JSON.parse(raw.toString());
       } catch {
-        socket.send(JSON.stringify({ type: 'error', message: 'Commande invalide.' }));
+        sendSocketMessage(socket, { type: 'error', message: 'Commande invalide.' });
+        return;
       }
+      dispatchCommand(message, socket);
     });
   });
+  websocketServer.on('error', (error) => console.error('Erreur du serveur WebSocket :', error));
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(PORT, '0.0.0.0', resolve);
@@ -161,32 +199,112 @@ async function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      webviewTag: true
     }
   });
   mainWindow.removeMenu();
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    const destination = getServiceUrl('', url);
+    if (destination) sendToRenderer('navigate-service', { id: 'web', url: destination });
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-attach-webview', (event, preferences, params) => {
+    if (params.src !== 'about:blank' && !getServiceUrl('', params.src)) {
+      event.preventDefault();
+      return;
+    }
+    params.allowpopups = false;
+    preferences.nodeIntegration = false;
+    preferences.contextIsolation = true;
+    preferences.sandbox = true;
+    preferences.webSecurity = true;
+    delete preferences.preload;
+  });
+  mainWindow.webContents.on('did-attach-webview', (_event, contents) => {
+    activeServiceContents = contents;
+    contents.setWindowOpenHandler(({ url }) => {
+      const destination = getServiceUrl('', url);
+      if (destination) sendToRenderer('navigate-service', { id: 'web', url: destination });
+      return { action: 'deny' };
+    });
+    contents.on('will-navigate', (event, url) => {
+      if (url !== 'about:blank' && !getServiceUrl('', url)) event.preventDefault();
+    });
+    contents.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown' && input.key === 'Escape') {
+        event.preventDefault();
+        if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack();
+        else returnHome();
+      }
+    });
+    contents.on('destroyed', () => {
+      if (activeServiceContents === contents) activeServiceContents = null;
+    });
+  });
   await mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   const address = lanAddress();
   const remoteUrl = `http://${address}:${PORT}/remote/index.html?token=${token}`;
   const qr = await QRCode.toDataURL(remoteUrl, { margin: 1, width: 180, color: { dark: '#101522', light: '#ffffff' } });
   mainWindow.webContents.send('connection-info', { address, port: PORT, remoteUrl, qr, token });
+  mainWindow.webContents.send('app-version', app.getVersion());
 }
 
-ipcMain.handle('open-service', (_event, id, url) => openService(id, url));
-ipcMain.handle('open-external', (_event, url) => {
-  if (typeof url === 'string' && /^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/|$)/i.test(url)) return shell.openExternal(url);
+ipcMain.handle('open-service', (event, id, url) => {
+  if (event.sender !== mainWindow?.webContents || typeof id !== 'string') return false;
+  return showService(id, url);
+});
+ipcMain.on('return-home', (event) => {
+  if (event.sender === mainWindow?.webContents) returnHome();
+});
+ipcMain.on('service-back', (event) => {
+  if (event.sender === mainWindow?.webContents) goBack();
+});
+ipcMain.handle('download-update', async (event) => {
+  if (event.sender !== mainWindow?.webContents) throw new Error('Appel de mise à jour non autorisé.');
+  await autoUpdater.downloadUpdate();
 });
 ipcMain.handle('connection-info', async () => {
   const address = lanAddress();
   const remoteUrl = `http://${address}:${PORT}/remote/index.html?token=${token}`;
   return { address, port: PORT, remoteUrl, qr: await QRCode.toDataURL(remoteUrl, { margin: 1, width: 180 }), token };
 });
-ipcMain.on('renderer-command', (_event, message) => dispatchCommand(message));
 
 app.whenReady().then(async () => {
   try {
     await startServer();
     await createWindow();
+    autoUpdater.on('checking-for-update', () => sendUpdateState({ status: 'checking' }));
+    autoUpdater.on('update-available', (info) => {
+      const notes = Array.isArray(info.releaseNotes)
+        ? info.releaseNotes.map((entry) => entry.note || '').filter(Boolean).join('\n')
+        : typeof info.releaseNotes === 'string' ? info.releaseNotes : '';
+      sendUpdateState({ status: 'available', version: info.version, releaseNotes: notes });
+    });
+    autoUpdater.on('update-not-available', () => sendUpdateState({ status: 'current' }));
+    autoUpdater.on('download-progress', (progress) => sendUpdateState({
+      status: 'downloading',
+      percent: Math.round(progress.percent),
+      bytesPerSecond: progress.bytesPerSecond,
+      transferred: progress.transferred,
+      total: progress.total
+    }));
+    autoUpdater.on('update-downloaded', (info) => {
+      sendUpdateState({ status: 'downloaded', version: info.version });
+      setTimeout(() => autoUpdater.quitAndInstall(false, true), 1500);
+    });
+    autoUpdater.on('error', (error) => {
+      console.error('Erreur du service de mise à jour :', error);
+      sendUpdateState({ status: 'error', message: error.message });
+    });
+    if (app.isPackaged) {
+      autoUpdater.checkForUpdates().catch((error) => {
+        console.error('Vérification de mise à jour impossible :', error);
+        sendUpdateState({ status: 'error', message: error.message });
+      });
+    } else {
+      sendUpdateState({ status: 'development' });
+    }
   } catch (error) {
     console.error('Impossible de démarrer le serveur Chilko TV:', error);
     app.quit();

@@ -7,10 +7,15 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win zip",
-    "pack": "electron-builder --dir"
+    "test": "node --test",
+    "logos": "node scripts/download-logos.js",
+    "build:win": "electron-builder --win nsis zip --publish never",
+    "build:release": "electron-builder --win nsis zip --publish never",
+    "pack": "electron-builder --dir",
+    "release": "node scripts/release.js"
   },
   "dependencies": {
+    "electron-updater": "^6.6.2",
     "qrcode": "^1.5.4",
     "ws": "^8.18.0"
   },
@@ -31,7 +36,21 @@
       "package.json"
     ],
     "win": {
-      "target": ["zip"]
-    }
+      "target": ["nsis", "zip"],
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "differentialPackage": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "chillebosslofficiel-ctrl",
+        "repo": "chilko-tv-windows",
+        "releaseType": "release"
+      }
+    ]
   }
 }
