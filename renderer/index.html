@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; style-src 'self'; script-src 'self'">
+  <title>Chilko TV</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="#" id="home"><span class="brand-mark">C</span><span>Chilko <b>TV</b></span></a>
+      <nav aria-label="Navigation principale"><button class="nav active" data-focus="apps">Accueil</button><button class="nav" data-focus="custom">Mes raccourcis</button></nav>
+      <button class="connect-pill" id="connect-open"><span class="live-dot"></span><span id="connect-label">Télécommande</span></button>
+    </header>
+    <section class="hero">
+      <div class="hero-copy"><p class="eyebrow">VOTRE SALON, VOS RÈGLES</p><h1>Tout votre divertissement.<br><span>Au même endroit.</span></h1><p class="subhead">Choisissez une plateforme pour la lancer sur votre télé.</p><button class="primary" id="hero-launch">Explorer les plateformes <span>→</span></button></div>
+      <div class="hero-orb orb-one"></div><div class="hero-orb orb-two"></div><div class="hero-art"><div class="art-screen"><span>CHILKO</span><b>TV</b><i>✦</i></div></div>
+    </section>
+    <section class="section" id="apps"><div class="section-heading"><div><p class="eyebrow">À LA UNE</p><h2>Vos plateformes</h2></div><span class="hint">Utilisez les flèches pour naviguer <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd></span></div>
+      <div class="tiles" id="service-tiles" role="list"></div>
+    </section>
+    <section class="section custom-section" id="custom"><div class="section-heading"><div><p class="eyebrow">À VOUS DE CHOISIR</p><h2>Raccourcis personnalisés</h2></div><button class="outline" id="add-link">＋ Ajouter un lien</button></div><div class="tiles" id="custom-tiles" role="list"></div></section>
+    <footer><span>CHILKO TV</span><span>Conçu pour votre grand écran.</span><span>Entrée pour lancer · Échap pour revenir</span></footer>
+  </main>
+  <aside class="connect-card" id="connect-card" aria-hidden="true"><button class="close" id="connect-close" aria-label="Fermer">×</button><p class="eyebrow">CONNEXION LOCALE</p><h2>Votre iPhone devient la télécommande</h2><p>Scannez le code avec l’appareil photo. Gardez les deux appareils sur le même Wi-Fi.</p><img id="qr-code" alt="QR code de connexion"><code id="remote-url"></code><span class="connection-status"><i></i> Serveur prêt · port <b id="port"></b></span><p class="pairing">Jeton d’association : <code id="pairing-token"></code></p></aside>
+  <dialog id="link-dialog"><form method="dialog" id="link-form"><button class="close" value="cancel" aria-label="Fermer">×</button><p class="eyebrow">NOUVEAU RACCOURCI</p><h2>Ajouter une plateforme</h2><label>Nom<input name="name" required maxlength="32" placeholder="Mon service"></label><label>Adresse web<input name="url" type="url" required placeholder="https://exemple.com"></label><div class="dialog-actions"><button class="outline" value="cancel">Annuler</button><button class="primary" id="save-link" value="default">Ajouter</button></div></form></dialog>
+  <script src="app.js"></script>
+</body>
+</html>

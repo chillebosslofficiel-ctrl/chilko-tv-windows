@@ -1,0 +1,37 @@
+{
+  "name": "chilko-tv-windows",
+  "version": "1.0.0",
+  "description": "Chilko TV fullscreen launcher and local Wi-Fi remote server",
+  "main": "src/main.js",
+  "author": "Chilko TV",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win portable zip",
+    "pack": "electron-builder --dir"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "tv.chilko.desktop",
+    "productName": "Chilko TV",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "renderer/**/*",
+      "remote/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": ["zip"]
+    }
+  }
+}
