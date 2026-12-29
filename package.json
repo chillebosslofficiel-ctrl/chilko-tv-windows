@@ -7,7 +7,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win portable zip",
+    "build:win": "electron-builder --win zip",
     "pack": "electron-builder --dir"
   },
   "dependencies": {
